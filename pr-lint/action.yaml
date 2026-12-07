@@ -13,16 +13,38 @@ inputs:
       off.
     required: false
     default: .github/pr-lint.toml
+  pr:
+    description: >-
+      pull request number. Set, the title, body and commit range are read from
+      the API instead of the event, under any event (a `workflow_dispatch`, or
+      a re-run whose event is stale); check out `refs/pull/<n>/head` with
+      `fetch-depth: 0`, or the range check fails. Empty reads the event.
+    required: false
+    default: ""
+  github_token:
+    description: token that can read the pull request, used only with `pr`
+    required: false
+    default: ${{ github.token }}
 runs:
   using: composite
   steps:
-    # Title and body come from the event file, never through `${{ }}`: they are
-    # attacker-controlled text and would be interpolated into the script.
+    # Title and body come from the event file or the API, never through
+    # `${{ }}`: they are attacker-controlled text.
     - shell: bash -eo pipefail {0}
       env:
         CONFIG: ${{ inputs.config }}
+        PR: ${{ inputs.pr }}
+        GH_TOKEN: ${{ inputs.github_token }}
       run: |
         # Only the default path may be missing: another one is a typo, not "use the defaults"
         flags=()
         if [ "$CONFIG" != .github/pr-lint.toml ]; then flags+=(--config "$CONFIG"); fi
-        python3 "$GITHUB_ACTION_PATH/../support/scripts/pr-lint.py" --github "${flags[@]}"
+        if [ -z "$PR" ]; then
+          flags+=(--github)
+        elif [[ "$PR" =~ ^[0-9]+$ ]]; then
+          flags+=(--pr "$PR")
+        else
+          echo "::error::pr must be a pull request number, got '$PR'"
+          exit 1
+        fi
+        python3 "$GITHUB_ACTION_PATH/../support/scripts/pr-lint.py" "${flags[@]}"

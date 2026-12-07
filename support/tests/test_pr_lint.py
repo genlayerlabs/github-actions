@@ -312,5 +312,73 @@ class LintTest(GitTestCase):
 		self.assertIn('all checks passed', result.stdout)
 
 
+class ApiTest(GitTestCase):
+	"""
+	`--pr`: the pull request comes from `gh api`, whatever the event
+	"""
+
+	def setUp(self):
+		super().setUp()
+		self.init(self.tmp)
+		self.base = self.commit('chore: base')
+
+	def pull(self, title: str, body: str | None, head: str) -> dict:
+		return {'title': title, 'number': 9, 'body': body, 'base': {'sha': self.base}, 'head': {'sha': head}}
+
+	def fake_gh(self, response: str, rc: int = 0) -> dict[str, str]:
+		"""
+		A `gh` on PATH that records its arguments and prints `response`
+		"""
+		bin_dir = self.tmp / 'bin'
+		bin_dir.mkdir()
+		(self.tmp / 'response.json').write_text(response)
+		gh = bin_dir / 'gh'
+		gh.write_text(
+			f'#!/bin/sh\nprintf "%s\\n" "$@" > {self.tmp}/gh-args\n'
+			f'cat {self.tmp}/response.json\necho "gh failed" >&2\nexit {rc}\n'
+		)
+		gh.chmod(0o755)
+		return os.environ | {'PATH': f'{bin_dir}:{os.environ["PATH"]}', 'GITHUB_REPOSITORY': 'genlayerlabs/x'}
+
+	def test_lint_pull_request(self):
+		head = self.commit('wrong commit')
+		report = pr_lint.Report()
+		out = io.StringIO()
+		with (
+			mock.patch.object(pr_lint, 'fetch_pull_request', return_value=self.pull('bad title', 'GVM-1', head)),
+			contextlib.redirect_stdout(out),
+		):
+			pr_lint.lint_pull_request(report, pr_lint.Config(), pr_lint.fetch_pull_request('genlayerlabs/x', 9))
+		self.assertTrue(report.failed)
+		self.assertIn("'bad title (#9)'", out.getvalue())
+		self.assertIn('wrong commit', out.getvalue())
+
+	def test_cli_reads_the_api_under_any_event(self):
+		head = self.commit('feat: fine')
+		env = self.fake_gh(json.dumps(self.pull('feat: fine', '## Delivery Context\nCloses GVM-1\n', head)))
+		env |= {'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_EVENT_PATH': '/nonexistent'}
+		result = run_script('pr-lint.py', '--pr', '9', cwd=self.tmp, env=env)
+		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+		self.assertEqual((self.tmp / 'gh-args').read_text().split(), ['api', 'repos/genlayerlabs/x/pulls/9'])
+
+	def test_cli_head_missing_from_the_clone(self):
+		env = self.fake_gh(json.dumps(self.pull('feat: fine', '', 'f' * 40)))
+		result = run_script('pr-lint.py', '--pr', '9', cwd=self.tmp, env=env)
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('fetch-depth: 0', result.stdout)
+
+	def test_cli_api_failure(self):
+		env = self.fake_gh('', rc=1)
+		result = run_script('pr-lint.py', '--pr', '9', cwd=self.tmp, env=env)
+		self.assertEqual(result.returncode, 1)
+		self.assertIn('cannot read pull request genlayerlabs/x#9: gh failed', result.stdout)
+
+	def test_cli_pr_excludes_the_event_and_local_inputs(self):
+		for extra in (['--github'], ['--title', 'feat: x']):
+			with self.subTest(extra):
+				result = run_script('pr-lint.py', '--pr', '9', *extra, cwd=self.tmp)
+				self.assertEqual(result.returncode, 2)
+
+
 if __name__ == '__main__':
 	unittest.main()

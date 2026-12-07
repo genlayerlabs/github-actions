@@ -106,6 +106,10 @@ jobs:
       - uses: genlayerlabs/github-actions/pr-lint@main
 ```
 
+Started some other way, such as a `workflow_dispatch`, give it the PR number
+(`pr:`) and it reads the PR from the API; see
+[actions.md](docs/using/actions.md#pr-lint).
+
 ```toml
 [commit] # the PR title, as a squash merge lands it, and every commit
 gitmoji = "forbid"

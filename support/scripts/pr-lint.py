@@ -52,6 +52,10 @@ class ConfigError(Exception):
 	pass
 
 
+class FetchError(Exception):
+	pass
+
+
 @dataclass(frozen=True)
 class BodyConfig:
 	required_sections: tuple[str, ...] = ()
@@ -330,12 +334,28 @@ def lint_commits(report: Report, config: Config, base: str, head: str, *, base_m
 		lint_message(report, f'commit {commit_label(sha)}', commit_message(sha), config.commit)
 
 
+def lint_pull_request(report: Report, config: Config, pr: dict) -> None:
+	"""
+	Check a pull request as the REST API and the `pull_request` event describe it
+	"""
+	lint_title(report, config, pr['title'], pr['number'])
+	lint_body(report, config, pr.get('body') or '')
+	lint_commits(report, config, pr['base']['sha'], pr['head']['sha'])
+
+
+def fetch_pull_request(repo: str, number: int) -> dict:
+	"""
+	The pull request's current state; a re-run event replays a stale one
+	"""
+	r = subprocess.run(['gh', 'api', f'repos/{repo}/pulls/{number}'], check=False, capture_output=True, text=True)
+	if r.returncode != 0:
+		raise FetchError(f'cannot read pull request {repo}#{number}: {r.stderr.strip()}')
+	return json.loads(r.stdout)
+
+
 def lint_github_event(report: Report, config: Config, name: str, event: dict) -> None:
 	if name == 'pull_request':
-		pr = event['pull_request']
-		lint_title(report, config, pr['title'], pr['number'])
-		lint_body(report, config, pr.get('body') or '')
-		lint_commits(report, config, pr['base']['sha'], pr['head']['sha'])
+		lint_pull_request(report, config, event['pull_request'])
 	elif name == 'push':
 		lint_commits(report, config, event['before'], event['after'], base_may_be_gone=True)
 	elif name == 'merge_group':
@@ -344,6 +364,19 @@ def lint_github_event(report: Report, config: Config, name: str, event: dict) ->
 	else:
 		# pull_request_target checks out the base, which lacks a fork's head commits
 		report.error(f'unsupported event {name!r}; run on pull_request, push or merge_group')
+
+
+def lint_local(report: Report, config: Config, args: argparse.Namespace) -> None:
+	"""
+	Check what `--title`, `--body-file` and `--range` give
+	"""
+	if args.title is not None:
+		lint_title(report, config, args.title, args.number)
+	if args.body_file is not None:
+		body = sys.stdin.read() if str(args.body_file) == '-' else args.body_file.read_text(encoding='utf-8')
+		lint_body(report, config, body)
+	if args.range:
+		lint_commits(report, config, *args.range)
 
 
 def main() -> int:
@@ -355,8 +388,18 @@ def main() -> int:
 		type=Path,
 		help=f'policy file; when not given, {DEFAULT_CONFIG} if it exists, else the defaults',
 	)
-	parser.add_argument(
+	source = parser.add_mutually_exclusive_group()
+	source.add_argument(
 		'--github', action='store_true', help='read the event from GITHUB_EVENT_NAME and GITHUB_EVENT_PATH'
+	)
+	source.add_argument(
+		'--pr', type=int, metavar='N', help='read pull request N of --repo through `gh api`, under any event'
+	)
+	parser.add_argument(
+		'--repo',
+		default=os.environ.get('GITHUB_REPOSITORY'),
+		metavar='OWNER/NAME',
+		help='repository of --pr (default: $GITHUB_REPOSITORY)',
 	)
 	parser.add_argument('--title', help='PR title')
 	parser.add_argument('--number', type=int, help='PR number, appended to the title as on a squash merge')
@@ -376,20 +419,23 @@ def main() -> int:
 		report.error(str(e))
 		return 1
 
+	if (args.github or args.pr is not None) and (args.title or args.number or args.body_file or args.range):
+		parser.error('--github and --pr read the title, body and range themselves')
 	if args.github:
-		if args.title or args.number or args.body_file or args.range:
-			parser.error('--github reads everything from the event')
 		with open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8') as f:
 			event = json.load(f)
 		lint_github_event(report, config, os.environ['GITHUB_EVENT_NAME'], event)
+	elif args.pr is not None:
+		if not args.repo:
+			parser.error('--pr needs --repo or $GITHUB_REPOSITORY')
+		try:
+			pr = fetch_pull_request(args.repo, args.pr)
+		except FetchError as e:
+			report.error(str(e))
+			return 1
+		lint_pull_request(report, config, pr)
 	else:
-		if args.title is not None:
-			lint_title(report, config, args.title, args.number)
-		if args.body_file is not None:
-			body = sys.stdin.read() if str(args.body_file) == '-' else args.body_file.read_text(encoding='utf-8')
-			lint_body(report, config, body)
-		if args.range:
-			lint_commits(report, config, *args.range)
+		lint_local(report, config, args)
 
 	if not report.failed:
 		print('pr-lint: all checks passed')

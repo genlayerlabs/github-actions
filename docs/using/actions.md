@@ -171,9 +171,11 @@ subject a squash merge lands (`<title> (#<n>)`), every first-parent commit in
 (`before..after`; a new branch checks nothing). Every check runs; each failure
 is an `::error::` annotation, and the step fails if any did.
 
-| Input    | Default                | Description                                                                               |
-| -------- | ---------------------- | ----------------------------------------------------------------------------------------- |
-| `config` | `.github/pr-lint.toml` | policy file; only the default path may be missing (the defaults below); unknown keys fail |
+| Input          | Default                | Description                                                                               |
+| -------------- | ---------------------- | ----------------------------------------------------------------------------------------- |
+| `config`       | `.github/pr-lint.toml` | policy file; only the default path may be missing (the defaults below); unknown keys fail |
+| `pr`           | `""`                   | pull request number; set, the PR is read from the API instead of the event                |
+| `github_token` | `${{ github.token }}`  | token that can read the pull request; used only with `pr`                                 |
 
 Check out with `fetch-depth: 0`: a shallow clone, or a commit missing from it,
 fails the step and says so. Add `edited` to the `pull_request` types so a fixed
@@ -183,6 +185,21 @@ fork's commits.
 
 On `pull_request` the policy file is read from the PR's own checkout, so a PR
 can relax it; the run on `push` to the target branch is the backstop.
+
+With `pr`, the title, body and commit range come from
+`repos/<repo>/pulls/<pr>` at run time, under any event: a `workflow_dispatch`
+from an action panel, or a re-run, whose event payload is the stale original.
+Check out the PR head so its commits are in the clone:
+
+```yaml
+- uses: actions/checkout@v5
+  with:
+    ref: refs/pull/${{ inputs.pr }}/head
+    fetch-depth: 0
+- uses: genlayerlabs/github-actions/pr-lint@main
+  with:
+    pr: ${{ inputs.pr }}
+```
 
 The policy file, with the defaults:
 
@@ -222,7 +239,9 @@ Notes:
   lowercase; a word that does not start with a letter, or holds a digit
   (`code`, `v0.6`), keeps its spelling.
 - Run it locally:
-  `support/scripts/pr-lint.py --config .github/pr-lint.toml --title "feat: x" --body-file body.md --range origin/main HEAD`.
+  `support/scripts/pr-lint.py --config .github/pr-lint.toml --title "feat: x" --body-file body.md --range origin/main HEAD`,
+  or for an open PR, with `gh` logged in and its head checked out:
+  `support/scripts/pr-lint.py --pr 12 --repo genlayerlabs/<repo>`.
 
 ## forward-main
 
