@@ -1,0 +1,28 @@
+name: GenLayer PR lint
+description: >-
+  Check a pull request's title (as the subject a squash merge lands), body and
+  commits, or a push's commits, against the policy in the repository's
+  `.github/pr-lint.toml`. Every check runs; each failure is an error
+  annotation, and the step fails if any did.
+inputs:
+  config:
+    description: >-
+      policy file, relative to the workspace. Only the default path may be
+      missing, which means the defaults; a missing other path, an unknown key
+      or a bad value fails the step, so a typo cannot silently turn a check
+      off.
+    required: false
+    default: .github/pr-lint.toml
+runs:
+  using: composite
+  steps:
+    # Title and body come from the event file, never through `${{ }}`: they are
+    # attacker-controlled text and would be interpolated into the script.
+    - shell: bash -eo pipefail {0}
+      env:
+        CONFIG: ${{ inputs.config }}
+      run: |
+        # Only the default path may be missing: another one is a typo, not "use the defaults"
+        flags=()
+        if [ "$CONFIG" != .github/pr-lint.toml ]; then flags+=(--config "$CONFIG"); fi
+        python3 "$GITHUB_ACTION_PATH/../support/scripts/pr-lint.py" --github "${flags[@]}"

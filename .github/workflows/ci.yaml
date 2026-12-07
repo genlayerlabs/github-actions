@@ -3,9 +3,12 @@ on:
   push:
     branches: [main]
   pull_request:
+    # `edited`: a fixed title or body is checked again without a push
+    types: [opened, synchronize, reopened, edited]
 
 jobs:
   check:
+    if: github.event.action != 'edited'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -18,3 +21,12 @@ jobs:
           cache_pull_token: ${{ secrets.NIX_CACHE_PULL_TOKEN }}
 
       - run: nix flake check --print-build-logs
+
+  pr-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: ./pr-lint

@@ -71,6 +71,7 @@ machine.
 | [`nix-setup`](nix-setup/action.yaml)           | install Nix, wire up substituters and cache auth         |
 | [`nix-cache-push`](nix-cache-push/action.yaml) | upload locally-built paths to the cache                  |
 | [`app-token`](app-token/action.yaml)           | GitHub App token, key read from a secret, AWS SSM or GCP |
+| [`pr-lint`](pr-lint/action.yaml)               | check a PR's title, body and commits against a policy    |
 
 An App token, with the key in the repository's own secrets:
 
@@ -84,6 +85,32 @@ An App token, with the key in the repository's own secrets:
 - run: gh pr create --fill
   env:
     GH_TOKEN: ${{ steps.app-token.outputs.token }}
+```
+
+PR checks, with the policy in `.github/pr-lint.toml`:
+
+```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+jobs:
+  pr-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # every commit of the PR is read
+      - uses: genlayerlabs/github-actions/pr-lint@main
+```
+
+```toml
+[commit] # the PR title, as a squash merge lands it, and every commit
+gitmoji = "forbid"
+
+[body]
+required-sections = ["Problem and Outcome"]
+title-case-headings = true
 ```
 
 ### Pre-commit hooks

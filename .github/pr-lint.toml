@@ -1,0 +1,7 @@
+# Policy for ./pr-lint in ci.yaml; the PR body is only checked for AI attribution.
+
+[commit]
+gitmoji = "allow"
+
+[body]
+delivery-context = false

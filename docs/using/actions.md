@@ -162,3 +162,60 @@ Notes:
   covers one line, so a key masked as a whole stays readable line by line.
 - Without `repositories`, the token reaches every repository the App is
   installed on under `owner`. Limit it when the job needs only some.
+
+## pr-lint
+
+Checks a pull request against the policy in a TOML file: its title, as the
+subject a squash merge lands (`<title> (#<n>)`), every first-parent commit in
+`base..head`, and its body. On `push` it checks the pushed commits
+(`before..after`; a new branch checks nothing). Every check runs; each failure
+is an `::error::` annotation, and the step fails if any did.
+
+| Input    | Default                | Description                                                                               |
+| -------- | ---------------------- | ----------------------------------------------------------------------------------------- |
+| `config` | `.github/pr-lint.toml` | policy file; only the default path may be missing (the defaults below); unknown keys fail |
+
+Check out with `fetch-depth: 0`: a shallow clone, or a commit missing from it,
+fails the step and says so. Add `edited` to the `pull_request` types so a fixed
+title or body is checked again without a push. Runs on `pull_request`, `push`
+and `merge_group`.
+
+The policy file, with the defaults:
+
+```toml
+[commit] # the PR title and every commit
+gitmoji = "allow" # require | allow | forbid
+gitmoji-position = "end" # end | start | any
+gitmoji-max = 3
+types = ["feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert"]
+subject-max = 120
+allow-ticket-refs = false # true silences the warning for `Closes #12` in a commit body
+check-range = true # false checks the title and body only
+
+[body]
+required-sections = [] # e.g. ["Delivery Context", "Problem and Outcome", "Implementation and Validation"]
+delivery-context = true
+title-case-headings = false
+```
+
+Notes:
+
+- The `[commit]` keys are the flags of the `check-commit-message` hook without
+  `--`, so a repository can keep its hook and its CI on the same policy.
+- AI attribution in the body always fails: a `Co-authored-by:` or other `*-by:`
+  trailer naming an AI, "generated with …", Claude Code, session links. Human
+  co-authors pass. Merge, revert and `fixup!` commits skip the format checks,
+  not this one.
+- `delivery-context` validates `## Delivery Context` only when the section is
+  present; list it in `required-sections` to require it. Inside it: `Hub:` and
+  `Depends-On:` take exactly one `genlayerlabs/<repo>#<n>`,
+  `https://github.com/genlayerlabs/<repo>/pull/<n>` or
+  `genlayerlabs/<repo>@<branch>` per line, never as bullets or a bulleted list;
+  `Closes <TEAM>-<n>` has no colon and one issue per line; a line that is only
+  an issue or PR reference fails. Other prose passes.
+- `title-case-headings` checks every `## ` heading. After the first word, a,
+  an, the, and, or, of, to, in, on, for, with, by, at and as may stay
+  lowercase; a word that does not start with a letter, or holds a digit
+  (`code`, `v0.6`), keeps its spelling.
+- Run it locally:
+  `support/scripts/pr-lint.py --config .github/pr-lint.toml --title "feat: x" --body-file body.md --range origin/main HEAD`.
