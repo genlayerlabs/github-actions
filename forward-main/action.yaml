@@ -1,0 +1,63 @@
+name: GenLayer forward main
+description: >-
+  Make `main` equal the head of the branch it follows, resolved by `strategy`.
+  It compares state, not the event: equal is a no-op, an ancestor is a plain
+  push, anything else needs `allow_force`. The caller checks out with
+  `fetch-depth: 0` and push credentials for `main`.
+inputs:
+  strategy:
+    description: >-
+      how to find the branch `main` follows. `active-file`: the branch named in
+      `active_file` on `main`; `latest-dev`: the highest `vX.Y[.Z]-dev`;
+      `latest-line`: the highest version among `vX.Y[.Z]` and their `-dev`,
+      preferring the `-dev`. A strategy that resolves nothing fails the step.
+    required: true
+  active_file:
+    description: >-
+      for `active-file`: the file on `main` holding the branch name. A name
+      that is not `v[0-9]*`, or a branch that does not exist, fails the step.
+    required: false
+    default: support/ci/ACTIVE_DEV_BRANCH
+  allow_force:
+    description: >-
+      `"true"` force-pushes, with a lease on the `main` head read at the start,
+      when `main` is not an ancestor of the source (a removed `-dev`, a new
+      line). `"false"` fails the step instead.
+    required: false
+    default: "false"
+  dry_run:
+    description: >-
+      `"true"` resolves and decides as usual but prints the push instead of
+      running it
+    required: false
+    default: "false"
+outputs:
+  source:
+    description: the branch `main` follows
+    value: ${{ steps.forward.outputs.source }}
+
+runs:
+  using: composite
+  steps:
+    - id: forward
+      shell: bash -eo pipefail {0}
+      env:
+        STRATEGY: ${{ inputs.strategy }}
+        ACTIVE_FILE: ${{ inputs.active_file }}
+        ALLOW_FORCE: ${{ inputs.allow_force }}
+        DRY_RUN: ${{ inputs.dry_run }}
+      run: |
+        flags=()
+        case "$ALLOW_FORCE" in
+          true) flags+=(--allow-force) ;;
+          false) ;;
+          *) echo "::error::allow_force must be \"true\" or \"false\", got '$ALLOW_FORCE'"; exit 1 ;;
+        esac
+        case "$DRY_RUN" in
+          true) flags+=(--dry-run) ;;
+          false) ;;
+          *) echo "::error::dry_run must be \"true\" or \"false\", got '$DRY_RUN'"; exit 1 ;;
+        esac
+        source="$(python3 "$GITHUB_ACTION_PATH/../support/scripts/resolve-main.py" \
+          --strategy "$STRATEGY" --active-file "$ACTIVE_FILE" --forward "${flags[@]}")"
+        echo "source=$source" >> "$GITHUB_OUTPUT"

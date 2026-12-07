@@ -66,12 +66,14 @@ everything from source. See [nix-cache.md](docs/using/nix-cache.md) for what the
 tokens are, how to get one, and how to configure the same cache on your own
 machine.
 
-| Action                                         | Purpose                                                  |
-| ---------------------------------------------- | -------------------------------------------------------- |
-| [`nix-setup`](nix-setup/action.yaml)           | install Nix, wire up substituters and cache auth         |
-| [`nix-cache-push`](nix-cache-push/action.yaml) | upload locally-built paths to the cache                  |
-| [`app-token`](app-token/action.yaml)           | GitHub App token, key read from a secret, AWS SSM or GCP |
-| [`pr-lint`](pr-lint/action.yaml)               | check a PR's title, body and commits against a policy    |
+| Action                                               | Purpose                                                  |
+| ---------------------------------------------------- | -------------------------------------------------------- |
+| [`nix-setup`](nix-setup/action.yaml)                 | install Nix, wire up substituters and cache auth         |
+| [`nix-cache-push`](nix-cache-push/action.yaml)       | upload locally-built paths to the cache                  |
+| [`app-token`](app-token/action.yaml)                 | GitHub App token, key read from a secret, AWS SSM or GCP |
+| [`pr-lint`](pr-lint/action.yaml)                     | check a PR's title, body and commits against a policy    |
+| [`forward-main`](forward-main/action.yaml)           | move `main` to the head of the branch it follows         |
+| [`retarget-main-prs`](retarget-main-prs/action.yaml) | move a PR opened against `main` to that branch           |
 
 An App token, with the key in the repository's own secrets:
 
@@ -111,6 +113,53 @@ gitmoji = "forbid"
 [body]
 required-sections = ["Problem and Outcome"]
 title-case-headings = true
+```
+
+`main` following the newest development branch, and PRs opened against `main`
+moved there:
+
+```yaml
+# .github/workflows/forward-main.yaml
+on:
+  push:
+    branches: ["v[0-9]*"]
+  delete:
+  workflow_dispatch:
+concurrency:
+  group: forward-main
+  cancel-in-progress: false
+jobs:
+  forward:
+    if: github.event_name != 'delete' || github.event.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    environment: forward-main # holds the deploy key allowed to push main
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          ssh-key: ${{ secrets.MAIN_FORWARD_DEPLOY_KEY }}
+      - uses: genlayerlabs/github-actions/forward-main@main
+        with:
+          strategy: latest-dev
+```
+
+```yaml
+# .github/workflows/retarget-main-prs.yaml
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited]
+    branches: [main]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  retarget:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: genlayerlabs/github-actions/retarget-main-prs@main
+        with:
+          strategy: latest-dev
+          github_token: ${{ secrets.GITHUB_TOKEN }}
 ```
 
 ### Pre-commit hooks

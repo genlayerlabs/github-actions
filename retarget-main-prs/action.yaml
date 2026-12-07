@@ -1,0 +1,90 @@
+name: GenLayer retarget main PRs
+description: >-
+  Retarget a pull request opened against `main` to the branch `main` follows,
+  resolved by `strategy`, and comment once to say why. Run it on
+  `pull_request_target`; it needs no checkout and never runs the PR's code.
+inputs:
+  strategy:
+    description: >-
+      how to find the branch, as for `forward-main`: `active-file`,
+      `latest-dev` or `latest-line`. A strategy that resolves nothing fails the
+      step and leaves the PR alone.
+    required: true
+  active_file:
+    description: >-
+      for `active-file`: the file on `main` holding the branch name, read
+      through the API
+    required: false
+    default: support/ci/ACTIVE_DEV_BRANCH
+  github_token:
+    description: >-
+      token with `pull-requests: write` and `contents: read`, usually
+      `secrets.GITHUB_TOKEN`. A read-only token fails at the retarget.
+    required: true
+  skip_authors:
+    description: >-
+      comma-separated logins whose PRs are left on `main`, such as
+      `renovate[bot]` when its base branches are managed elsewhere
+    required: false
+    default: ""
+outputs:
+  target:
+    description: the branch the PR was retargeted to; empty when it was left alone
+    value: ${{ steps.retarget.outputs.target }}
+
+runs:
+  using: composite
+  steps:
+    - id: retarget
+      shell: bash -eo pipefail {0}
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+        STRATEGY: ${{ inputs.strategy }}
+        ACTIVE_FILE: ${{ inputs.active_file }}
+        SKIP_AUTHORS: ${{ inputs.skip_authors }}
+        PR: ${{ github.event.pull_request.number }}
+        BASE: ${{ github.event.pull_request.base.ref }}
+        AUTHOR: ${{ github.event.pull_request.user.login }}
+        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      run: |
+        if [ -z "$PR" ]; then
+          echo "::error::no pull request in the event; run on pull_request_target"
+          exit 1
+        fi
+        if [ "$BASE" != main ]; then
+          echo "PR #$PR targets $BASE, not main: nothing to do"
+          exit 0
+        fi
+        IFS=, read -ra skip <<<"$SKIP_AUTHORS"
+        for login in "${skip[@]}"; do
+          login="${login//[[:space:]]/}"
+          if [ -n "$login" ] && [ "$login" = "$AUTHOR" ]; then
+            echo "PR #$PR is by $AUTHOR, who is in skip_authors: leaving it on main"
+            exit 0
+          fi
+        done
+
+        target="$(python3 "$GITHUB_ACTION_PATH/../support/scripts/resolve-main.py" \
+          --strategy "$STRATEGY" --active-file "$ACTIVE_FILE" --github-repo "$GITHUB_REPOSITORY")"
+        if [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ] && [ "$HEAD_REF" = "$target" ]; then
+          echo "PR #$PR merges $target itself into main: leaving it alone"
+          exit 0
+        fi
+        echo "Retargeting PR #$PR from main to $target"
+        gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --base "$target"
+        echo "target=$target" >> "$GITHUB_OUTPUT"
+
+        marker='<!-- genlayerlabs/github-actions retarget-main-prs -->'
+        # Read in full first: `grep -q` exiting early would fail `gh` under pipefail
+        bodies="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --jq '.[].body')"
+        if grep -qF -- "$marker" <<<"$bodies"; then
+          echo "Already explained on PR #$PR: no new comment"
+          exit 0
+        fi
+        gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "$(cat <<EOF
+        This PR targeted \`main\`, which follows \`$target\` and is never merged into directly. I retargeted it to \`$target\`, where work lands; \`main\` catches up automatically once it is merged there.
+
+        $marker
+        EOF
+        )"

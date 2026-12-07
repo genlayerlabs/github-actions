@@ -219,3 +219,75 @@ Notes:
   (`code`, `v0.6`), keeps its spelling.
 - Run it locally:
   `support/scripts/pr-lint.py --config .github/pr-lint.toml --title "feat: x" --body-file body.md --range origin/main HEAD`.
+
+## forward-main
+
+Makes `main` equal the head of the branch it follows. It compares state, not
+the event, so every trigger does the same thing and a run with nothing to do
+changes nothing.
+
+| Input         | Default                        | Description                                                                       |
+| ------------- | ------------------------------ | --------------------------------------------------------------------------------- |
+| `strategy`    | —                              | `active-file`, `latest-dev` or `latest-line`; see below                           |
+| `active_file` | `support/ci/ACTIVE_DEV_BRANCH` | for `active-file`: the file on `main` naming the branch                           |
+| `allow_force` | `"false"`                      | `"true"` force-pushes, with a lease, when `main` is not an ancestor of the source |
+| `dry_run`     | `"false"`                      | `"true"` decides as usual but prints the push instead of running it               |
+
+Outputs:
+
+| Output   | Description                   |
+| -------- | ----------------------------- |
+| `source` | the branch `main` now follows |
+
+Strategies:
+
+- `active-file`: the branch named in `active_file` as committed on `main`, so a
+  pushed branch cannot name itself. It must match `v[0-9]*` and exist.
+- `latest-dev`: the highest `vX.Y-dev` or `vX.Y.Z-dev`, numeric per field
+  (`v0.10-dev` is after `v0.9-dev`).
+- `latest-line`: the highest version among `vX.Y`, `vX.Y.Z`, `vX.Y-dev` and
+  `vX.Y.Z-dev`; that version's `-dev` when it exists, else its release branch.
+  A version without a patch field sorts before the same one with it.
+
+Notes:
+
+- The caller owns the trigger, `concurrency` (one run at a time, never
+  cancelled) and the credentials: check out with `fetch-depth: 0` and a key or
+  App token allowed to push `main` (`ssh-key:` or `token:` on
+  `actions/checkout`). `GITHUB_TOKEN` cannot push a protected `main`.
+- `main` equal to the source does nothing; `main` missing or an ancestor gets a
+  plain push. Anything else, such as a deleted `-dev` sending `main` back to the
+  release branch, fails unless `allow_force` is `"true"`; then the push is
+  forced with a lease on the head read at the start, so a concurrent writer
+  makes it fail rather than be overwritten.
+- `latest-line` and `latest-dev` should also run on `delete`, since removing
+  a branch sends no push.
+- Resolve without pushing: `support/scripts/resolve-main.py --strategy latest-line`.
+
+## retarget-main-prs
+
+Retargets a pull request opened against `main` to the branch `main` follows,
+resolved as for `forward-main`, and comments once to say why. It reads branches
+and the active file through the GitHub API, so it needs no checkout and never
+runs the PR's code.
+
+| Input          | Default                        | Description                                                           |
+| -------------- | ------------------------------ | --------------------------------------------------------------------- |
+| `strategy`     | —                              | `active-file`, `latest-dev` or `latest-line`                          |
+| `active_file`  | `support/ci/ACTIVE_DEV_BRANCH` | for `active-file`: the file on `main` naming the branch               |
+| `github_token` | —                              | token with `pull-requests: write` and `contents: read`                |
+| `skip_authors` | `""`                           | comma-separated logins whose PRs stay on `main`, e.g. `renovate[bot]` |
+
+Outputs:
+
+| Output   | Description                                                  |
+| -------- | ------------------------------------------------------------ |
+| `target` | the branch the PR was moved to; empty when it was left alone |
+
+Notes:
+
+- Run it on `pull_request_target` filtered to `branches: [main]`, so a fork's
+  PR gets a token that can edit it. Include `synchronize` and `edited`, so a
+  PR moved back to `main` is retargeted again; the comment is posted once.
+- A PR whose base is not `main` is left alone, so the action is safe to run on
+  every PR. So is one that merges the resolved branch itself into `main`.
