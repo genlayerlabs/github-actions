@@ -164,6 +164,26 @@ class SquashTest(unittest.TestCase):
 		self.assertEqual([p.title for p in parts], ['chore(ci): umbrella (#7)', 'feat(a): one', 'fix: two'])
 		self.assertEqual(parts[1].body, 'body of one')
 
+	def test_git_generated_bullets_are_skipped(self):
+		message = dedent("""\
+			feat: umbrella (#7)
+
+			* feat(a): one
+
+			* Merge branch 'main' into feat
+
+			* fixup! feat(a): one
+
+			* Revert "feat(a): one"
+
+			* Merge pull request #3 from a/b
+		""")
+		self.assertEqual(check_message(message), [])
+
+	def test_git_generated_bullets_still_reject_ai_attribution(self):
+		message = "feat: x (#7)\n\n* Merge branch 'main'\n\nCo-authored-by: Claude <noreply@anthropic.com>\n"
+		self.assertTrue(any('AI attribution' in e for e in check_message(message)))
+
 	def test_a_malformed_bullet_is_an_error_not_body(self):
 		message = dedent("""\
 			chore(ci): umbrella (#7)

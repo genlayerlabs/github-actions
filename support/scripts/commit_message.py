@@ -325,7 +325,9 @@ def _check_part(part: CommitPart, policy: Policy) -> tuple[list[str], list[str]]
 	errors: list[str] = []
 	warnings: list[str] = []
 
-	_check_subject(part.title, policy, errors, warnings)
+	# GitHub's squash body lists every commit, merges and fixups included
+	if not (part.bullet and GIT_GENERATED_RE.match(part.title)):
+		_check_subject(part.title, policy, errors, warnings)
 	if errors and part.bullet:
 		errors.append(
 			f"'* {part.title}': a body line starting with `*` is a squash bullet, "
