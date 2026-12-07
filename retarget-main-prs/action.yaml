@@ -72,7 +72,8 @@ runs:
           exit 0
         fi
         echo "Retargeting PR #$PR from main to $target"
-        gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --base "$target"
+        # The REST call, not `gh pr edit`: that also queries projects, which GITHUB_TOKEN may not read
+        gh api -X PATCH "repos/$GITHUB_REPOSITORY/pulls/$PR" -f base="$target" --silent
         echo "target=$target" >> "$GITHUB_OUTPUT"
 
         marker='<!-- genlayerlabs/github-actions retarget-main-prs -->'
