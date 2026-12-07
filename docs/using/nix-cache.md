@@ -4,7 +4,7 @@
 read needs a token, in CI and on your own machine.
 
 For CI, that token is the `cache_pull_token` input of
-[`nix-setup`](../nix-setup/action.yaml), supplied from the organization secret
+[`nix-setup`](../../nix-setup/action.yaml), supplied from the organization secret
 `NIX_CACHE_PULL_TOKEN`:
 
 ```yaml

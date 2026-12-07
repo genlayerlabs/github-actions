@@ -1,0 +1,13 @@
+- id: check-commit-message
+  name: check commit message
+  description: Validate the commit message against conventional-commit rules.
+  entry: support/scripts/check-commit-message.py --message-file
+  language: script
+  stages: [commit-msg]
+
+- id: markdown-local-links
+  name: markdown local links
+  description: Check that local links and anchors in Markdown files resolve.
+  entry: support/scripts/md-local-links.py
+  language: script
+  types: [markdown]

@@ -11,8 +11,9 @@
     };
   };
 
-  # No `packages.default`: this repo ships YAML that GitHub interprets, there is
-  # nothing to build. The flake exists for the hooks and the dev shell.
+  # No `packages.default`: this repo ships YAML that GitHub interprets and the
+  # scripts it runs, there is nothing to build. The flake exists for the hooks
+  # and the dev shell.
   outputs =
     inputs@{ self, nixpkgs, ... }:
     let
@@ -20,6 +21,33 @@
       forEachSystem = lib.genAttrs (import inputs.systems);
     in
     {
+      # git-hooks.nix hooks for consumers: `(lib.hooks pkgs).check-commit-message // { args = [ ... ]; }`
+      lib.hooks =
+        pkgs:
+        let
+          python = lib.getExe pkgs.python3;
+          scripts = ./support/scripts;
+        in
+        {
+          check-commit-message = {
+            enable = true;
+            name = "check commit message";
+            description = "Validate the commit message against conventional-commit rules.";
+            entry = "${python} ${scripts}/check-commit-message.py --message-file";
+            language = "system";
+            stages = [ "commit-msg" ];
+          };
+
+          markdown-local-links = {
+            enable = true;
+            name = "markdown local links";
+            description = "Check that local links and anchors in Markdown files resolve.";
+            entry = "${python} ${scripts}/md-local-links.py";
+            language = "system";
+            types = [ "markdown" ];
+          };
+        };
+
       formatter = forEachSystem (
         system:
         let
@@ -32,23 +60,30 @@
         ''
       );
 
-      checks = forEachSystem (system: {
-        pre-commit-check = inputs.git-hooks.lib.${system}.run {
-          src = ./.;
-          hooks =
-            let
-              pkgs = import nixpkgs { inherit system; };
-            in
-            {
-              check-commit-message = {
-                enable = true;
-                name = "check commit message";
-                description = "Validate the commit message against conventional-commit rules.";
-                entry = "${pkgs.python3}/bin/python3 ${./support/scripts/check-commit-message.py} --message-file";
-                language = "system";
-                stages = [ "commit-msg" ];
-              };
+      checks = forEachSystem (
+        system:
+        let
+          pkgs = import nixpkgs { inherit system; };
+        in
+        {
+          unit-tests =
+            pkgs.runCommand "unit-tests"
+              {
+                nativeBuildInputs = [
+                  pkgs.python3
+                  pkgs.git
+                ];
+              }
+              ''
+                cp -r ${./support} support
+                chmod -R u+w support
+                HOME="$TMPDIR" PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s support/tests
+                touch "$out"
+              '';
 
+          pre-commit-check = inputs.git-hooks.lib.${system}.run {
+            src = ./.;
+            hooks = self.lib.hooks pkgs // {
               nixfmt.enable = true;
 
               actionlint.enable = true;
@@ -63,8 +98,9 @@
                 files = "\\.(json|md|markdown|ya?ml)$";
               };
             };
-        };
-      });
+          };
+        }
+      );
 
       devShells = forEachSystem (
         system:
@@ -75,7 +111,10 @@
         {
           default = pkgs.mkShell {
             inherit shellHook;
-            buildInputs = enabledPackages ++ [ pkgs.actionlint ];
+            buildInputs = enabledPackages ++ [
+              pkgs.actionlint
+              pkgs.python3
+            ];
           };
         }
       );

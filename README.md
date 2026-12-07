@@ -16,6 +16,11 @@ own `GITHUB_TOKEN` starts no workflows, so a bot that opens PRs needs an App
 token, and the App's key lives in AWS SSM, GCP Secret Manager or a repository
 secret depending on the repository. `app-token` reads it from any of them.
 
+Commit-message and PR checks, and the jobs that keep `main` following the
+active development branch, used to be copied into every repository and had
+drifted apart. They live here once, as pre-commit hooks and actions that run
+the scripts in `support/scripts/` straight from the pinned ref.
+
 ## Install
 
 Nothing to install — reference an action by path and ref:
@@ -56,6 +61,11 @@ jobs:
           token: ${{ secrets.NIX_CACHE_PUSH_TOKEN }}
 ```
 
+The cache is **private** — `nix-setup` needs `cache_pull_token` or it will build
+everything from source. See [nix-cache.md](docs/using/nix-cache.md) for what the
+tokens are, how to get one, and how to configure the same cache on your own
+machine.
+
 | Action                                         | Purpose                                                  |
 | ---------------------------------------------- | -------------------------------------------------------- |
 | [`nix-setup`](nix-setup/action.yaml)           | install Nix, wire up substituters and cache auth         |
@@ -76,10 +86,38 @@ An App token, with the key in the repository's own secrets:
     GH_TOKEN: ${{ steps.app-token.outputs.token }}
 ```
 
-The cache is **private** — `nix-setup` needs `cache_pull_token` or it will build
-everything from source. See [nix-cache.md](docs/using/nix-cache.md) for what the
-tokens are, how to get one, and how to configure the same cache on your own
-machine.
+### Pre-commit hooks
+
+The hooks and actions run `python3` from `PATH`, which must be 3.11 or newer.
+
+| Hook                   | Stage        | Checks                                                  |
+| ---------------------- | ------------ | ------------------------------------------------------- |
+| `check-commit-message` | `commit-msg` | conventional commit, gitmoji policy, no AI attribution  |
+| `markdown-local-links` | `pre-commit` | relative links and `#anchors` in Markdown files resolve |
+
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: https://github.com/genlayerlabs/github-actions
+    rev: <sha>
+    hooks:
+      - id: check-commit-message
+        args: [--gitmoji=forbid]
+      - id: markdown-local-links
+```
+
+`pre-commit install --hook-type commit-msg` enables the commit hook. With
+[git-hooks.nix](https://github.com/cachix/git-hooks.nix), take the same hooks
+from this flake:
+
+```nix
+hooks = {
+  inherit (inputs.github-actions.lib.hooks pkgs) markdown-local-links;
+  check-commit-message = (inputs.github-actions.lib.hooks pkgs).check-commit-message // {
+    args = [ "--gitmoji=forbid" ];
+  };
+};
+```
 
 Full input reference: [actions.md](docs/using/actions.md).
 
