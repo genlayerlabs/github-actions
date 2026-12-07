@@ -3,6 +3,8 @@ import io
 import os
 import subprocess
 import unittest
+from pathlib import Path
+from typing import ClassVar
 
 from helpers import GitTestCase, load, run_script
 
@@ -11,7 +13,7 @@ rm = load('resolve-main.py')
 
 class LatestLineTest(unittest.TestCase):
 	# Node's resolve-source.sh cases
-	CASES = [
+	CASES: ClassVar[list[tuple[str | None, list[str]]]] = [
 		('v0.6-dev', ['main', 'v0.5', 'v0.6', 'v0.6-dev']),
 		('v0.6.2-dev', ['main', 'v0.6', 'v0.6.2-dev', 'v0.6-hotfix']),
 		('v0.6', ['main', 'v0.5', 'v0.6']),
@@ -51,9 +53,8 @@ class ActiveBranchTest(unittest.TestCase):
 
 	def test_invalid(self):
 		for content in ['main', '', 'feat/x', 'v0.6-dev\nv0.7-dev', 'vx']:
-			with self.subTest(content):
-				with self.assertRaises(rm.ResolveError):
-					rm.active_branch(content, 'F')
+			with self.subTest(content), self.assertRaises(rm.ResolveError):
+				rm.active_branch(content, 'F')
 
 
 class ForwardTest(GitTestCase):
@@ -65,8 +66,7 @@ class ForwardTest(GitTestCase):
 		self.git('remote', 'add', 'origin', str(self.remote), cwd=self.clone)
 
 	def commit_on(self, branch: str, message: str, start: str | None = None) -> str:
-		exists = subprocess.run(['git', 'rev-parse', '--verify', '--quiet', f'refs/heads/{branch}'], cwd=self.clone, capture_output=True).returncode == 0
-		if exists:
+		if self.head_of(branch, self.clone):
 			self.git('checkout', '-q', branch, cwd=self.clone)
 		elif start:
 			self.git('checkout', '-q', '-b', branch, start, cwd=self.clone)
@@ -76,9 +76,19 @@ class ForwardTest(GitTestCase):
 		self.git('push', '-q', 'origin', branch, cwd=self.clone)
 		return sha
 
-	def remote_head(self, branch: str) -> str | None:
-		r = subprocess.run(['git', 'rev-parse', '--verify', '--quiet', f'refs/heads/{branch}'], cwd=self.remote, capture_output=True, text=True)
+	@staticmethod
+	def head_of(branch: str, repo: Path) -> str | None:
+		r = subprocess.run(
+			['git', 'rev-parse', '--verify', '--quiet', f'refs/heads/{branch}'],
+			check=False,
+			cwd=repo,
+			capture_output=True,
+			text=True,
+		)
 		return r.stdout.strip() or None
+
+	def remote_head(self, branch: str) -> str | None:
+		return self.head_of(branch, self.remote)
 
 	def run_forward(self, strategy='latest-line', *flags):
 		return run_script('resolve-main.py', '--strategy', strategy, '--forward', *flags, cwd=self.clone)

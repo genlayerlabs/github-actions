@@ -1,8 +1,10 @@
 import unittest
 from textwrap import dedent
+from typing import ClassVar
 
 from helpers import GitTestCase, run_script
 
+# isort: split
 from commit_message import Policy, check_message, parse_commit, strip_git_comments, validate
 
 CHECK = 'check-commit-message.py'
@@ -100,7 +102,7 @@ class FormatTest(unittest.TestCase):
 
 
 class GitmojiPolicyTest(unittest.TestCase):
-	CASES = {
+	CASES: ClassVar[dict[str, str]] = {
 		'none': 'feat: add x',
 		'end': 'feat: add x ✨',
 		'start': '✨ feat: add x',
@@ -108,7 +110,7 @@ class GitmojiPolicyTest(unittest.TestCase):
 		'many': 'feat: add x ✨🐛🔥💥',
 	}
 	# (gitmoji, position) -> the cases that pass
-	EXPECTED = {
+	EXPECTED: ClassVar[dict[tuple[str, str], set[str]]] = {
 		('allow', 'end'): {'none', 'end'},
 		('allow', 'start'): {'none', 'start'},
 		('allow', 'any'): {'none', 'end', 'start', 'middle'},
@@ -153,9 +155,8 @@ class PolicyTest(unittest.TestCase):
 			{'allow-ticket-refs': 'yes'},
 			{'gitmoji_position': 'end'},
 		]:
-			with self.subTest(values):
-				with self.assertRaises(ValueError):
-					Policy.from_mapping(values)
+			with self.subTest(values), self.assertRaises(ValueError):
+				Policy.from_mapping(values)
 
 
 class SquashTest(unittest.TestCase):

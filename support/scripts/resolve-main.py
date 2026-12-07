@@ -170,7 +170,7 @@ def forward(remote: str, source: str, heads: dict[str, str], *, allow_force: boo
 
 
 def _is_ancestor(ancestor: str, descendant: str) -> bool:
-	rc = subprocess.run(['git', 'merge-base', '--is-ancestor', ancestor, descendant]).returncode
+	rc = subprocess.run(['git', 'merge-base', '--is-ancestor', ancestor, descendant], check=False).returncode
 	if rc not in (0, 1):
 		raise ResolveError(f'git merge-base --is-ancestor {ancestor} {descendant} failed')
 	return rc == 0
@@ -184,13 +184,15 @@ def main() -> int:
 	parser.add_argument(
 		'--active-file',
 		default=DEFAULT_ACTIVE_FILE,
-		help=f"for active-file: the file on {MAIN} naming the branch (default: %(default)s)",
+		help=f'for active-file: the file on {MAIN} naming the branch (default: %(default)s)',
 	)
 	where = parser.add_mutually_exclusive_group()
 	where.add_argument('--remote', default='origin', help='git remote or URL to read (default: %(default)s)')
 	where.add_argument('--github-repo', metavar='OWNER/NAME', help='read through `gh api` instead of git')
 	parser.add_argument('--forward', action='store_true', help=f'push {MAIN} to the resolved head')
-	parser.add_argument('--allow-force', action='store_true', help=f'force-push (with a lease) when {MAIN} is not an ancestor')
+	parser.add_argument(
+		'--allow-force', action='store_true', help=f'force-push (with a lease) when {MAIN} is not an ancestor'
+	)
 	parser.add_argument('--dry-run', action='store_true', help='print the push instead of running it')
 	args = parser.parse_args()
 

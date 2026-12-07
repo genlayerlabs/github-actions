@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
+# Test modules import helpers first, above an `isort: split`, so the scripts' modules resolve
 sys.path.insert(0, str(SCRIPTS))
 
 
@@ -24,6 +25,7 @@ def load(name: str):
 def run_script(name: str, *args: str, cwd: Path | None = None, env: dict | None = None):
 	return subprocess.run(
 		[sys.executable, str(SCRIPTS / name), *args],
+		check=False,
 		capture_output=True,
 		text=True,
 		cwd=cwd,

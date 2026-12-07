@@ -7,9 +7,9 @@ from commit_message import (
 	Policy,
 	add_policy_arguments,
 	check_message,
+	comment_char,
 	commit_label,
 	commit_message,
-	comment_char,
 	commits_in_range,
 	has_commit,
 	strip_git_comments,
@@ -49,9 +49,7 @@ def report(label: str, message: str, policy: Policy) -> bool:
 
 
 def main() -> int:
-	parser = argparse.ArgumentParser(
-		description='Validate a commit message against conventional commit rules.'
-	)
+	parser = argparse.ArgumentParser(description='Validate a commit message against conventional commit rules.')
 	group = parser.add_mutually_exclusive_group()
 	group.add_argument(
 		'--message-file',
@@ -86,33 +84,36 @@ def main() -> int:
 		args.message_file = args.file
 
 	if args.range:
-		base, head = args.range
-		if not has_commit(head):
-			print(f'Head {head} is not in the clone; fetch it, or check out with `fetch-depth: 0`')
-			return 1
-		if base.strip('0') and not has_commit(base):
-			# A push after a force-push names a base that no longer exists
-			print(f'Base {base} is not in the clone (shallow, or force-pushed away): no commits checked')
-			return 0
-		commits = commits_in_range(base, head)
-		if not commits:
-			print('No commits to check')
-		results = [report(commit_label(sha), commit_message(sha), policy) for sha in commits]
-		return 0 if all(results) else 1
-
+		return check_range(*args.range, policy)
 	if args.message_text is not None:
 		message = args.message_text
 	elif args.message_file:
-		if args.message_file == '-':
-			message = sys.stdin.read()
-		else:
-			with open(args.message_file, encoding='utf-8') as f:
-				message = f.read()
-		message = strip_git_comments(message, comment_char())
+		message = strip_git_comments(read_message_file(args.message_file), comment_char())
 	else:
 		parser.error('one of --message-file, --message-text or --range is required')
-
 	return 0 if report('Commit message', message, policy) else 1
+
+
+def check_range(base: str, head: str, policy: Policy) -> int:
+	if not has_commit(head):
+		print(f'Head {head} is not in the clone; fetch it, or check out with `fetch-depth: 0`')
+		return 1
+	if base.strip('0') and not has_commit(base):
+		# A push after a force-push names a base that no longer exists
+		print(f'Base {base} is not in the clone (shallow, or force-pushed away): no commits checked')
+		return 0
+	commits = commits_in_range(base, head)
+	if not commits:
+		print('No commits to check')
+	results = [report(commit_label(sha), commit_message(sha), policy) for sha in commits]
+	return 0 if all(results) else 1
+
+
+def read_message_file(path: str) -> str:
+	if path == '-':
+		return sys.stdin.read()
+	with open(path, encoding='utf-8') as f:
+		return f.read()
 
 
 if __name__ == '__main__':

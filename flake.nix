@@ -86,6 +86,10 @@
             hooks = self.lib.hooks pkgs // {
               nixfmt.enable = true;
 
+              # Settings in ruff.toml
+              ruff.enable = true;
+              ruff-format.enable = true;
+
               actionlint.enable = true;
 
               # `check-yaml` parses; it does not know the action schema. It

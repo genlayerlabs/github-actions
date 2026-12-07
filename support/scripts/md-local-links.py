@@ -26,9 +26,7 @@ _HTML_COMMENT_RE = re.compile(r'<!--.*?-->', re.DOTALL)
 # The label allows one level of nested brackets: `[![badge](img)](link)`
 _INLINE_RE = re.compile(r'!?\[(?:[^\[\]]|\[[^\[\]]*\])*\]\(((?:[^()]|\([^()]*\))+)\)')
 # Only a destination and an optional title may follow, or it is prose: `[note]: see below`
-_REFDEF_RE = re.compile(
-	r"""(?m)^[ ]{0,3}\[[^\]]+\]:[ \t]*(\S+)(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^)]*\)))?[ \t]*$"""
-)
+_REFDEF_RE = re.compile(r"""(?m)^[ ]{0,3}\[[^\]]+\]:[ \t]*(\S+)(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^)]*\)))?[ \t]*$""")
 _SCHEME_RE = re.compile(r'^[a-zA-Z][a-zA-Z0-9+.\-]*:')  # http:, mailto:, ...
 _ATX_RE = re.compile(r'^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$')
 _SETEXT_RE = re.compile(r'^ {0,3}(=+|-+)[ \t]*$')
@@ -72,12 +70,8 @@ def _split(target: str) -> tuple[str, str | None]:
 	Return the unquoted path and the anchor (`None` when there is no `#`)
 	"""
 	t = target.strip()
-	if t.startswith('<') and t.endswith('>'):
-		# Angle-bracketed targets may contain spaces; take them verbatim.
-		t = t[1:-1]
-	else:
-		# Drop an optional "title" suffix: [x](path "title") / (path 'title').
-		t = re.sub(r"""\s+["'].*$""", '', t)
+	# An angle-bracketed target may hold spaces; a bare one may carry a title: (path "title")
+	t = t[1:-1] if t.startswith('<') and t.endswith('>') else re.sub(r"""\s+["'].*$""", '', t)
 	path, sep, anchor = t.partition('#')
 	path = path.partition('?')[0]  # `file.md?plain=1`
 	return urllib.parse.unquote(path), (urllib.parse.unquote(anchor) if sep else None)
@@ -148,10 +142,12 @@ def broken_links(md: Path, root: Path, check_anchors: bool = True) -> list[str]:
 		path, anchor = _split(raw)
 		if _is_external(path):
 			continue
-		if path:
-			dest = (root / path.lstrip('/')) if path.startswith('/') else (md.parent / path)
-		else:
+		if not path:
 			dest = md
+		elif path.startswith('/'):
+			dest = root / path.lstrip('/')
+		else:
+			dest = md.parent / path
 		if not dest.exists():
 			out.append(f'{_rel(md, root)}: broken local link {raw!r} -> {_rel(dest, root)} (not found)')
 			continue

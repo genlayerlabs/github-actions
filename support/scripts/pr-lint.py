@@ -16,7 +16,8 @@ from commit_message import Policy, commit_label, commit_message, git, has_commit
 ORG = 'genlayerlabs'
 DEFAULT_CONFIG = Path('.github/pr-lint.toml')
 DELIVERY_CONTEXT = 'Delivery Context'
-SMALL_WORDS = frozenset('a an the and or of to in on for with by at as'.split())
+SECTION_LEVEL = 2  # `## Section`
+SMALL_WORDS = frozenset(['a', 'an', 'the', 'and', 'or', 'of', 'to', 'in', 'on', 'for', 'with', 'by', 'at', 'as'])
 
 _FENCE_RE = re.compile(r'^ {0,3}(`{3,}|~{3,})')
 _HTML_COMMENT_RE = re.compile(r'<!--.*?-->', re.DOTALL)
@@ -155,11 +156,11 @@ def sections(body: str) -> list[tuple[str, list[str]]]:
 	for line in _prose_lines(body):
 		if m := _HEADING_RE.match(line):
 			level = len(m.group(1))
-			if level == 2:
+			if level == SECTION_LEVEL:
 				current = []
 				out.append((m.group(2), current))
 				continue
-			if level == 1:
+			if level < SECTION_LEVEL:
 				current = None
 				continue
 		if current is not None:
@@ -172,12 +173,7 @@ def title_case_errors(title: str) -> list[str]:
 	for i, word in enumerate(title.split()):
 		bare = word.lstrip('(["\'')
 		# `code`, versions, numbers and mixed-case names (gRPC, iOS) keep their own spelling
-		if (
-			not bare
-			or not bare[0].isalpha()
-			or any(ch.isdigit() for ch in bare)
-			or any(ch.isupper() for ch in bare[1:])
-		):
+		if not bare or not bare[0].isalpha() or any(ch.isdigit() for ch in bare) or any(ch.isupper() for ch in bare[1:]):
 			continue
 		if i > 0 and bare.lower().rstrip(':,.') in SMALL_WORDS:
 			continue
@@ -196,6 +192,10 @@ def _check_dependency(m: re.Match, following: list[str]) -> str | None:
 		if _BULLET_RE.match(nxt.strip()):
 			return f'a bulleted list under `{key}:` is not read; write one `{key}: <ref>` line per ref'
 		return f'`{key}:` has no ref'
+	return _ref_error(key, value)
+
+
+def _ref_error(key: str, value: str) -> str | None:
 	refs = [r for r in _SEPARATOR_RE.split(value) if r]
 	if len(refs) > 1:
 		return f"'{key}: {value}': write one ref per `{key}:` line"
@@ -293,13 +293,24 @@ def lint_message(report: Report, label: str, message: str, policy: Policy) -> No
 		report.error(f'{label}: {e}')
 
 
-def lint_range(report: Report, base: str, head: str, policy: Policy, *, base_may_be_gone: bool = False) -> None:
+def lint_title(report: Report, config: Config, title: str, number: int | None) -> None:
+	# What lands on a squash merge
+	subject = f'{title} (#{number})' if number is not None else title
+	lint_message(report, 'PR title', subject, config.commit)
+
+
+def lint_body(report: Report, config: Config, body: str) -> None:
+	for e in check_body(body, config.body):
+		report.error(f'PR body: {e}')
+
+
+def lint_commits(report: Report, config: Config, base: str, head: str, *, base_may_be_gone: bool = False) -> None:
 	"""
 	Check every first-parent commit in `base..head`; an all-zero `base` checks nothing
 	"""
-	if not base.strip('0') or not head.strip('0'):
+	if not config.check_range or not base.strip('0') or not head.strip('0'):
 		return
-	shallow = subprocess.run(['git', 'rev-parse', '--is-shallow-repository'], capture_output=True, text=True)
+	shallow = subprocess.run(['git', 'rev-parse', '--is-shallow-repository'], check=False, capture_output=True, text=True)
 	if shallow.returncode != 0:
 		report.error('not in a git checkout; check out the repository with `fetch-depth: 0`')
 		return
@@ -316,46 +327,20 @@ def lint_range(report: Report, base: str, head: str, policy: Policy, *, base_may
 			report.error(f'commit {base} is not in the clone; check out with `fetch-depth: 0`')
 		return
 	for sha in git('rev-list', '--first-parent', '--reverse', f'{base}..{head}').split():
-		lint_message(report, f'commit {commit_label(sha)}', commit_message(sha), policy)
-
-
-def lint_pr(
-	report: Report,
-	config: Config,
-	*,
-	title: str | None = None,
-	number: int | None = None,
-	body: str | None = None,
-	commits: tuple[str, str] | None = None,
-	base_may_be_gone: bool = False,
-) -> None:
-	if title is not None:
-		# What lands on a squash merge
-		subject = f'{title} (#{number})' if number is not None else title
-		lint_message(report, 'PR title', subject, config.commit)
-	if body is not None:
-		for e in check_body(body, config.body):
-			report.error(f'PR body: {e}')
-	if commits is not None and config.check_range:
-		lint_range(report, *commits, config.commit, base_may_be_gone=base_may_be_gone)
+		lint_message(report, f'commit {commit_label(sha)}', commit_message(sha), config.commit)
 
 
 def lint_github_event(report: Report, config: Config, name: str, event: dict) -> None:
 	if name == 'pull_request':
 		pr = event['pull_request']
-		lint_pr(
-			report,
-			config,
-			title=pr['title'],
-			number=pr['number'],
-			body=pr.get('body') or '',
-			commits=(pr['base']['sha'], pr['head']['sha']),
-		)
+		lint_title(report, config, pr['title'], pr['number'])
+		lint_body(report, config, pr.get('body') or '')
+		lint_commits(report, config, pr['base']['sha'], pr['head']['sha'])
 	elif name == 'push':
-		lint_pr(report, config, commits=(event['before'], event['after']), base_may_be_gone=True)
+		lint_commits(report, config, event['before'], event['after'], base_may_be_gone=True)
 	elif name == 'merge_group':
 		group = event['merge_group']
-		lint_pr(report, config, commits=(group['base_sha'], group['head_sha']))
+		lint_commits(report, config, group['base_sha'], group['head_sha'])
 	else:
 		# pull_request_target checks out the base, which lacks a fork's head commits
 		report.error(f'unsupported event {name!r}; run on pull_request, push or merge_group')
@@ -370,11 +355,15 @@ def main() -> int:
 		type=Path,
 		help=f'policy file; when not given, {DEFAULT_CONFIG} if it exists, else the defaults',
 	)
-	parser.add_argument('--github', action='store_true', help='read the event from GITHUB_EVENT_NAME and GITHUB_EVENT_PATH')
+	parser.add_argument(
+		'--github', action='store_true', help='read the event from GITHUB_EVENT_NAME and GITHUB_EVENT_PATH'
+	)
 	parser.add_argument('--title', help='PR title')
 	parser.add_argument('--number', type=int, help='PR number, appended to the title as on a squash merge')
 	parser.add_argument('--body-file', type=Path, help='file holding the PR body, `-` for stdin')
-	parser.add_argument('--range', nargs=2, metavar=('BASE', 'HEAD'), help='check every first-parent commit in BASE..HEAD')
+	parser.add_argument(
+		'--range', nargs=2, metavar=('BASE', 'HEAD'), help='check every first-parent commit in BASE..HEAD'
+	)
 	args = parser.parse_args()
 
 	report = Report()
@@ -394,17 +383,13 @@ def main() -> int:
 			event = json.load(f)
 		lint_github_event(report, config, os.environ['GITHUB_EVENT_NAME'], event)
 	else:
-		body = None
+		if args.title is not None:
+			lint_title(report, config, args.title, args.number)
 		if args.body_file is not None:
 			body = sys.stdin.read() if str(args.body_file) == '-' else args.body_file.read_text(encoding='utf-8')
-		lint_pr(
-			report,
-			config,
-			title=args.title,
-			number=args.number,
-			body=body,
-			commits=tuple(args.range) if args.range else None,
-		)
+			lint_body(report, config, body)
+		if args.range:
+			lint_commits(report, config, *args.range)
 
 	if not report.failed:
 		print('pr-lint: all checks passed')

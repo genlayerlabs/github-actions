@@ -36,26 +36,28 @@ class BrokenLinksTest(GitTestCase):
 		self.write('docs/file(1).md', '')
 		path = self.write(
 			'docs/a.md',
-			'\n'.join([
-				'[ok](other.md)',
-				'[ok root](/docs/other.md)',
-				'[ok angle](<other.md>)',
-				'[ok title](other.md "Title")',
-				'[ok query](other.md?plain=1)',
-				'[ok parens](file(1).md)',
-				'[ext](https://example.com/missing.md)',
-				'[mail](mailto:x@y.z)',
-				'[proto](//example.com/x)',
-				'[![badge](https://img)](missing-badge-target)',
-				'[gone](gone.md)',
-				'[ref]: also-gone.md',
-				'[prose]: `code` is not a definition',
-				'`[code](span.md)`',
-				'```',
-				'[fenced](fenced.md)',
-				'```',
-				'<!-- [commented](commented.md) -->',
-			]),
+			'\n'.join(
+				[
+					'[ok](other.md)',
+					'[ok root](/docs/other.md)',
+					'[ok angle](<other.md>)',
+					'[ok title](other.md "Title")',
+					'[ok query](other.md?plain=1)',
+					'[ok parens](file(1).md)',
+					'[ext](https://example.com/missing.md)',
+					'[mail](mailto:x@y.z)',
+					'[proto](//example.com/x)',
+					'[![badge](https://img)](missing-badge-target)',
+					'[gone](gone.md)',
+					'[ref]: also-gone.md',
+					'[prose]: `code` is not a definition',
+					'`[code](span.md)`',
+					'```',
+					'[fenced](fenced.md)',
+					'```',
+					'<!-- [commented](commented.md) -->',
+				]
+			),
 		)
 		problems = self.broken(path)
 		self.assertEqual(len(problems), 3, problems)
@@ -69,19 +71,21 @@ class BrokenLinksTest(GitTestCase):
 		)
 		path = self.write(
 			'a.md',
-			'\n'.join([
-				'# Local Heading',
-				'[ok](#local-heading)',
-				'[ok](other.md#title)',
-				'[ok](other.md#dup-1)',
-				'[ok](other.md#setext-heading)',
-				'[ok](other.md#custom)',
-				'[ok case](other.md#Title)',
-				'[line](other.md#L10-L12)',
-				'[bad](#nowhere)',
-				'[bad](other.md#dup-2)',
-				'[bad](other.md#not-a-heading)',
-			]),
+			'\n'.join(
+				[
+					'# Local Heading',
+					'[ok](#local-heading)',
+					'[ok](other.md#title)',
+					'[ok](other.md#dup-1)',
+					'[ok](other.md#setext-heading)',
+					'[ok](other.md#custom)',
+					'[ok case](other.md#Title)',
+					'[line](other.md#L10-L12)',
+					'[bad](#nowhere)',
+					'[bad](other.md#dup-2)',
+					'[bad](other.md#not-a-heading)',
+				]
+			),
 		)
 		problems = self.broken(path)
 		self.assertEqual(len(problems), 3, problems)

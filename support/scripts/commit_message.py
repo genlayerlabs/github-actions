@@ -82,7 +82,7 @@ class Policy:
 	allow_ticket_refs: bool = False
 
 	@classmethod
-	def keys(cls) -> list[str]:
+	def flag_keys(cls) -> list[str]:
 		"""
 		Policy keys as spelled in flags and config files: `gitmoji-position`
 		"""
@@ -93,10 +93,10 @@ class Policy:
 		"""
 		Build a policy from flag-spelled keys; raise `ValueError` on an unknown key or a bad value
 		"""
-		known = set(cls.keys())
+		known = set(cls.flag_keys())
 		unknown = sorted(set(values) - known)
 		if unknown:
-			raise ValueError(f'unknown key(s): {", ".join(unknown)}; known: {", ".join(cls.keys())}')
+			raise ValueError(f'unknown key(s): {", ".join(unknown)}; known: {", ".join(cls.flag_keys())}')
 		fields = {}
 		for key, value in values.items():
 			fields[key.replace('-', '_')] = _coerce(key, value)
@@ -104,11 +104,14 @@ class Policy:
 
 	@classmethod
 	def from_args(cls, args: argparse.Namespace) -> 'Policy':
-		return cls.from_mapping({k: getattr(args, k.replace('-', '_')) for k in cls.keys()})
+		return cls.from_mapping({k: getattr(args, k.replace('-', '_')) for k in cls.flag_keys()})
 
 	@property
 	def type_alternation(self) -> str:
 		return '|'.join(re.escape(t) for t in self.types)
+
+
+DEFAULT_POLICY = Policy()
 
 
 def _coerce(key: str, value: object) -> object:
@@ -144,7 +147,7 @@ def _coerce(key: str, value: object) -> object:
 
 
 def add_policy_arguments(parser: argparse.ArgumentParser) -> None:
-	defaults = Policy()
+	defaults = DEFAULT_POLICY
 	group = parser.add_argument_group('policy')
 	group.add_argument(
 		'--gitmoji',
@@ -290,8 +293,7 @@ def _check_subject(subject: str, policy: Policy, errors: list[str], warnings: li
 	format_re = re.compile(rf'^({policy.type_alternation})(\([\w./,-]+\))?!?: .+$')
 	if not format_re.match(core):
 		errors.append(
-			f"invalid format, expected <type>(<scope>): <subject>; got '{subject}'; "
-			f'valid types: {", ".join(policy.types)}'
+			f"invalid format, expected <type>(<scope>): <subject>; got '{subject}'; valid types: {', '.join(policy.types)}"
 		)
 
 	if policy.gitmoji == 'forbid':
@@ -316,9 +318,7 @@ def _check_subject(subject: str, policy: Policy, errors: list[str], warnings: li
 	if length > policy.subject_max:
 		errors.append(f'subject too long ({length} chars), max {policy.subject_max}')
 	elif length > SUBJECT_LEN_SUGGESTED and policy.subject_max > SUBJECT_LEN_SUGGESTED:
-		warnings.append(
-			f'subject exceeds {SUBJECT_LEN_SUGGESTED} chars ({length} chars), consider shortening'
-		)
+		warnings.append(f'subject exceeds {SUBJECT_LEN_SUGGESTED} chars ({length} chars), consider shortening')
 
 
 def _check_part(part: CommitPart, policy: Policy) -> tuple[list[str], list[str]]:
@@ -330,8 +330,7 @@ def _check_part(part: CommitPart, policy: Policy) -> tuple[list[str], list[str]]
 		_check_subject(part.title, policy, errors, warnings)
 	if errors and part.bullet:
 		errors.append(
-			f"'* {part.title}': a body line starting with `*` is a squash bullet, "
-			f'so it must be a conventional commit subject'
+			f"'* {part.title}': a body line starting with `*` is a squash bullet, so it must be a conventional commit subject"
 		)
 
 	real_body = _body_without_trailers(part.body)
@@ -339,9 +338,7 @@ def _check_part(part: CommitPart, policy: Policy) -> tuple[list[str], list[str]]
 		words = len(real_body.split())
 		chars = len(real_body)
 		if words < BODY_MIN_WORDS or chars < BODY_MIN_CHARS:
-			warnings.append(
-				f'commit body is very short ({words} word(s), {chars} char(s)), are you sure you need a body?'
-			)
+			warnings.append(f'commit body is very short ({words} word(s), {chars} char(s)), are you sure you need a body?')
 
 	if _count_emojis(part.body) > 0:
 		errors.append('emoji in the commit body are not allowed')
@@ -363,16 +360,14 @@ def _check_control_chars(message: str, errors: list[str]) -> None:
 		# `Cc` alone: emoji sequences are joined with `Cf`.
 		if char in '\n\t' or unicodedata.category(char) != 'Cc':
 			continue
-		errors.append(
-			f'control character {char!r} at offset {index}; a commit message is text, newlines and tabs'
-		)
+		errors.append(f'control character {char!r} at offset {index}; a commit message is text, newlines and tabs')
 
 
 def comment_char() -> str:
 	"""
 	git's `core.commentChar`; `auto` and an unset value mean `#`
 	"""
-	r = subprocess.run(['git', 'config', 'core.commentChar'], capture_output=True, text=True)
+	r = subprocess.run(['git', 'config', 'core.commentChar'], check=False, capture_output=True, text=True)
 	char = r.stdout.strip() if r.returncode == 0 else ''
 	return '#' if char in ('', 'auto') else char
 
@@ -387,7 +382,7 @@ def strip_git_comments(message: str, comment: str = '#') -> str:
 	return '\n'.join(line for line in message.splitlines() if not line.startswith(comment)).strip()
 
 
-def validate(message: str, policy: Policy = Policy()) -> tuple[list[str], list[str]]:
+def validate(message: str, policy: Policy = DEFAULT_POLICY) -> tuple[list[str], list[str]]:
 	"""
 	Return the errors and warnings for `message`.
 
@@ -403,13 +398,12 @@ def validate(message: str, policy: Policy = Policy()) -> tuple[list[str], list[s
 			errors.extend(part_errors)
 			warnings.extend(part_warnings)
 	errors.extend(
-		f"AI attribution detected: '{hit}'; commits must not reference AI tools"
-		for hit in find_ai_attribution(message)
+		f"AI attribution detected: '{hit}'; commits must not reference AI tools" for hit in find_ai_attribution(message)
 	)
 	return errors, warnings
 
 
-def check_message(text: str, policy: Policy = Policy()) -> list[str]:
+def check_message(text: str, policy: Policy = DEFAULT_POLICY) -> list[str]:
 	return validate(text, policy)[0]
 
 
@@ -419,10 +413,7 @@ def git(*args: str) -> str:
 
 def has_commit(rev: str) -> bool:
 	return (
-		subprocess.run(
-			['git', 'cat-file', '-e', f'{rev}^{{commit}}'], capture_output=True
-		).returncode
-		== 0
+		subprocess.run(['git', 'cat-file', '-e', f'{rev}^{{commit}}'], check=False, capture_output=True).returncode == 0
 	)
 
 

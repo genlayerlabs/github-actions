@@ -8,6 +8,7 @@ from unittest import mock
 
 from helpers import GitTestCase, load, run_script
 
+# isort: split
 from commit_message import Policy
 
 pr_lint = load('pr-lint.py')
@@ -95,7 +96,9 @@ class BodyTest(unittest.TestCase):
 	""")
 
 	def test_required_sections(self):
-		config = pr_lint.BodyConfig(required_sections=('Delivery Context', 'Problem and Outcome', 'Implementation and Validation', 'Risks'))
+		config = pr_lint.BodyConfig(
+			required_sections=('Delivery Context', 'Problem and Outcome', 'Implementation and Validation', 'Risks')
+		)
 		errors = pr_lint.check_body(self.BODY, config)
 		self.assertEqual(
 			errors,
@@ -129,32 +132,43 @@ class BodyTest(unittest.TestCase):
 		self.assertEqual(pr_lint.check_body(body, config), [])
 
 	def test_ai_attribution_always(self):
-		errors = pr_lint.check_body('Generated with [Claude Code](https://claude.ai/code)', pr_lint.BodyConfig(delivery_context=False))
+		errors = pr_lint.check_body(
+			'Generated with [Claude Code](https://claude.ai/code)', pr_lint.BodyConfig(delivery_context=False)
+		)
 		self.assertTrue(errors)
 		self.assertEqual(pr_lint.check_body('Co-authored-by: Jane <jane@x>', pr_lint.BodyConfig()), [])
 
 
 class ConfigTest(unittest.TestCase):
 	def test_full(self):
-		config = pr_lint.parse_config({
-			'commit': {
-				'gitmoji': 'forbid',
-				'gitmoji-position': 'any',
-				'gitmoji-max': 1,
-				'types': ['feat', 'fix'],
-				'subject-max': 100,
-				'allow-ticket-refs': True,
-				'check-range': False,
-			},
-			'body': {
-				'required-sections': ['Delivery Context'],
-				'delivery-context': False,
-				'title-case-headings': True,
-			},
-		})
+		config = pr_lint.parse_config(
+			{
+				'commit': {
+					'gitmoji': 'forbid',
+					'gitmoji-position': 'any',
+					'gitmoji-max': 1,
+					'types': ['feat', 'fix'],
+					'subject-max': 100,
+					'allow-ticket-refs': True,
+					'check-range': False,
+				},
+				'body': {
+					'required-sections': ['Delivery Context'],
+					'delivery-context': False,
+					'title-case-headings': True,
+				},
+			}
+		)
 		self.assertEqual(
 			config.commit,
-			Policy(gitmoji='forbid', gitmoji_position='any', gitmoji_max=1, types=('feat', 'fix'), subject_max=100, allow_ticket_refs=True),
+			Policy(
+				gitmoji='forbid',
+				gitmoji_position='any',
+				gitmoji_max=1,
+				types=('feat', 'fix'),
+				subject_max=100,
+				allow_ticket_refs=True,
+			),
 		)
 		self.assertFalse(config.check_range)
 		self.assertEqual(config.body, pr_lint.BodyConfig(('Delivery Context',), False, True))
@@ -165,9 +179,8 @@ class ConfigTest(unittest.TestCase):
 			{'body': {'required_sections': []}},
 			{'bdy': {}},
 		]:
-			with self.subTest(data):
-				with self.assertRaises(pr_lint.ConfigError):
-					pr_lint.parse_config(data)
+			with self.subTest(data), self.assertRaises(pr_lint.ConfigError):
+				pr_lint.parse_config(data)
 
 	def test_bad_values(self):
 		for data in [
@@ -178,9 +191,8 @@ class ConfigTest(unittest.TestCase):
 			{'commit': 'x'},
 			{'body': []},
 		]:
-			with self.subTest(data):
-				with self.assertRaises(pr_lint.ConfigError):
-					pr_lint.parse_config(data)
+			with self.subTest(data), self.assertRaises(pr_lint.ConfigError):
+				pr_lint.parse_config(data)
 
 	def test_missing_file(self):
 		path = pr_lint.Path('/nonexistent/pr-lint.toml')
@@ -268,6 +280,7 @@ class LintTest(GitTestCase):
 		head = self.commit('wrong commit')
 		failed, out = self.lint('push', {'before': self.base, 'after': head})
 		self.assertTrue(failed)
+		self.assertIn('wrong commit', out)
 
 	def test_annotations_in_actions(self):
 		head = self.commit('wrong\ncommit')
@@ -292,7 +305,9 @@ class LintTest(GitTestCase):
 	def test_cli_local(self):
 		body = self.tmp / 'body.md'
 		body.write_text('## Delivery Context\nCloses GVM-1\n')
-		result = run_script('pr-lint.py', '--title', 'feat: x', '--body-file', str(body), '--range', self.base, 'HEAD', cwd=self.tmp)
+		result = run_script(
+			'pr-lint.py', '--title', 'feat: x', '--body-file', str(body), '--range', self.base, 'HEAD', cwd=self.tmp
+		)
 		self.assertEqual(result.returncode, 0, result.stdout)
 		self.assertIn('all checks passed', result.stdout)
 

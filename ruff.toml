@@ -1,0 +1,31 @@
+indent-width = 2
+line-length = 120
+target-version = "py311"
+
+[format]
+indent-style = "tab"
+line-ending = "lf"
+quote-style = "single"
+
+[lint]
+select = [
+    "E",
+    "W",
+    "F",
+    "I",
+    "B",
+    "UP",
+    "SIM",
+    "C4",
+    "PIE",
+    "RET",
+    "ARG",
+    "ERA", # commented-out code
+    "PL",
+    "RUF",
+    "D213", # docstring summary on the next line
+]
+ignore = [
+    "E501", # the formatter owns line length
+    "W191", # tabs are the house style
+]

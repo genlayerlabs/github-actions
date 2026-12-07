@@ -2,6 +2,7 @@ import unittest
 
 import helpers  # noqa: F401
 
+# isort: split
 from ai_attribution import find_ai_attribution
 
 
