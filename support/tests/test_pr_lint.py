@@ -247,6 +247,12 @@ class LintTest(GitTestCase):
 		self.assertTrue(failed)
 		self.assertIn('fetch-depth: 0', out)
 
+	def test_pull_request_target_is_unsupported(self):
+		head = self.commit('feat: fine')
+		failed, out = self.lint('pull_request_target', self.pr_event('feat: fine', '', head))
+		self.assertTrue(failed)
+		self.assertIn('unsupported event', out)
+
 	def test_push_new_branch_checks_nothing(self):
 		head = self.commit('wrong commit')
 		failed, out = self.lint('push', {'before': '0' * 40, 'after': head})

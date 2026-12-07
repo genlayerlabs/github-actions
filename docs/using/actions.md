@@ -178,7 +178,11 @@ is an `::error::` annotation, and the step fails if any did.
 Check out with `fetch-depth: 0`: a shallow clone, or a commit missing from it,
 fails the step and says so. Add `edited` to the `pull_request` types so a fixed
 title or body is checked again without a push. Runs on `pull_request`, `push`
-and `merge_group`.
+and `merge_group`; not on `pull_request_target`, whose base checkout lacks a
+fork's commits.
+
+On `pull_request` the policy file is read from the PR's own checkout, so a PR
+can relax it; the run on `push` to the target branch is the backstop.
 
 The policy file, with the defaults:
 

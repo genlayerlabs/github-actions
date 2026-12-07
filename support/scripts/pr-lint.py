@@ -341,7 +341,7 @@ def lint_pr(
 
 
 def lint_github_event(report: Report, config: Config, name: str, event: dict) -> None:
-	if name in ('pull_request', 'pull_request_target'):
+	if name == 'pull_request':
 		pr = event['pull_request']
 		lint_pr(
 			report,
@@ -357,6 +357,7 @@ def lint_github_event(report: Report, config: Config, name: str, event: dict) ->
 		group = event['merge_group']
 		lint_pr(report, config, commits=(group['base_sha'], group['head_sha']))
 	else:
+		# pull_request_target checks out the base, which lacks a fork's head commits
 		report.error(f'unsupported event {name!r}; run on pull_request, push or merge_group')
 
 
