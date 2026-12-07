@@ -32,6 +32,15 @@ point a consumer repo's workflow at it:
 
 Check the run log for the config the action generated before merging.
 
+Logic that can be tested belongs in a script under `support/scripts/`: stdlib
+Python 3.11+, run from the action as
+`python3 "$GITHUB_ACTION_PATH/../support/scripts/<name>.py"`, with `unittest`
+tests in `support/tests/`. `nix flake check` runs them, or directly:
+
+```console
+$ python3 -m unittest discover -s support/tests
+```
+
 ## Then
 
 Update [actions.md](../../using/actions.md) in the same commit — it is the input

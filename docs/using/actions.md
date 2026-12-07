@@ -162,3 +162,155 @@ Notes:
   covers one line, so a key masked as a whole stays readable line by line.
 - Without `repositories`, the token reaches every repository the App is
   installed on under `owner`. Limit it when the job needs only some.
+
+## pr-lint
+
+Checks a pull request against the policy in a TOML file: its title, as the
+subject a squash merge lands (`<title> (#<n>)`), every first-parent commit in
+`base..head`, and its body. On `push` it checks the pushed commits
+(`before..after`; a new branch checks nothing). Every check runs; each failure
+is an `::error::` annotation, and the step fails if any did.
+
+| Input          | Default                | Description                                                                               |
+| -------------- | ---------------------- | ----------------------------------------------------------------------------------------- |
+| `config`       | `.github/pr-lint.toml` | policy file; only the default path may be missing (the defaults below); unknown keys fail |
+| `pr`           | `""`                   | pull request number; set, the PR is read from the API instead of the event                |
+| `github_token` | `${{ github.token }}`  | token that can read the pull request; used only with `pr`                                 |
+
+Check out with `fetch-depth: 0`: a shallow clone, or a commit missing from it,
+fails the step and says so. Add `edited` to the `pull_request` types so a fixed
+title or body is checked again without a push. Runs on `pull_request`, `push`
+and `merge_group`; not on `pull_request_target`, whose base checkout lacks a
+fork's commits.
+
+On `pull_request` the policy file is read from the PR's own checkout, so a PR
+can relax it; the run on `push` to the target branch is the backstop.
+
+With `pr`, the title, body and commit range come from
+`repos/<repo>/pulls/<pr>` at run time, under any event: a `workflow_dispatch`
+from an action panel, or a re-run, whose event payload is the stale original.
+Check out the PR head so its commits are in the clone:
+
+```yaml
+- uses: actions/checkout@v5
+  with:
+    ref: refs/pull/${{ inputs.pr }}/head
+    fetch-depth: 0
+- uses: genlayerlabs/github-actions/pr-lint@main
+  with:
+    pr: ${{ inputs.pr }}
+```
+
+The policy file, with the defaults:
+
+```toml
+[commit] # the PR title and every commit
+gitmoji = "allow" # require | allow | forbid
+gitmoji-position = "end" # end | start | any
+gitmoji-max = 3
+types = ["feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert"]
+subject-max = 120
+allow-ticket-refs = false # true silences the warning for `Closes #12` in a commit body
+check-range = true # false checks the title and body only
+
+[body]
+required-sections = [] # e.g. ["Delivery Context", "Problem and Outcome", "Implementation and Validation"]
+delivery-context = true
+title-case-headings = false
+```
+
+Notes:
+
+- The `[commit]` keys are the flags of the `check-commit-message` hook without
+  `--`, so a repository can keep its hook and its CI on the same policy.
+- AI attribution in the body always fails: a `Co-authored-by:` or other `*-by:`
+  trailer naming an AI, "generated with …", Claude Code, session links. Human
+  co-authors pass. Merge, revert and `fixup!` commits skip the format checks,
+  not this one.
+- `delivery-context` validates `## Delivery Context` only when the section is
+  present; list it in `required-sections` to require it. Inside it: `Hub:` and
+  `Depends-On:` take exactly one `genlayerlabs/<repo>#<n>`,
+  `https://github.com/genlayerlabs/<repo>/pull/<n>` or
+  `genlayerlabs/<repo>@<branch>` per line, never as bullets or a bulleted list;
+  `Closes <TEAM>-<n>` has no colon and one issue per line; a line that is only
+  an issue or PR reference fails. Other prose passes.
+- `title-case-headings` checks every `## ` heading. After the first word, a,
+  an, the, and, or, of, to, in, on, for, with, by, at and as may stay
+  lowercase; a word that does not start with a letter, or holds a digit
+  (`code`, `v0.6`), keeps its spelling.
+- Run it locally:
+  `support/scripts/pr-lint.py --config .github/pr-lint.toml --title "feat: x" --body-file body.md --range origin/main HEAD`,
+  or for an open PR, with `gh` logged in and its head checked out:
+  `support/scripts/pr-lint.py --pr 12 --repo genlayerlabs/<repo>`.
+
+## forward-main
+
+Makes `main` equal the head of the branch it follows. It compares state, not
+the event, so every trigger does the same thing and a run with nothing to do
+changes nothing.
+
+| Input         | Default                        | Description                                                                       |
+| ------------- | ------------------------------ | --------------------------------------------------------------------------------- |
+| `strategy`    | —                              | `active-file`, `latest-dev` or `latest-line`; see below                           |
+| `active_file` | `support/ci/ACTIVE_DEV_BRANCH` | for `active-file`: the file on `main` naming the branch                           |
+| `allow_force` | `"false"`                      | `"true"` force-pushes, with a lease, when `main` is not an ancestor of the source |
+| `dry_run`     | `"false"`                      | `"true"` decides as usual but prints the push instead of running it               |
+
+Outputs:
+
+| Output   | Description                   |
+| -------- | ----------------------------- |
+| `source` | the branch `main` now follows |
+
+Strategies:
+
+- `active-file`: the branch named in `active_file` as committed on `main`, so a
+  pushed branch cannot name itself. It must match `v[0-9]*` and exist.
+- `latest-dev`: the highest `vX.Y-dev` or `vX.Y.Z-dev`, numeric per field
+  (`v0.10-dev` is after `v0.9-dev`).
+- `latest-line`: the highest version among `vX.Y`, `vX.Y.Z`, `vX.Y-dev` and
+  `vX.Y.Z-dev`; that version's `-dev` when it exists, else its release branch.
+  A version without a patch field sorts before the same one with it.
+
+Notes:
+
+- The caller owns the trigger, `concurrency` (one run at a time, never
+  cancelled) and the credentials: check out with `fetch-depth: 0` and a key or
+  App token allowed to push `main` (`ssh-key:` or `token:` on
+  `actions/checkout`). `GITHUB_TOKEN` cannot push a protected `main`.
+- `main` equal to the source does nothing; `main` missing or an ancestor gets a
+  plain push. Anything else, such as a deleted `-dev` sending `main` back to the
+  release branch, fails unless `allow_force` is `"true"`; then the push is
+  forced with a lease on the head read at the start, so a concurrent writer
+  makes it fail rather than be overwritten.
+- `latest-line` and `latest-dev` should also run on `delete`, since removing
+  a branch sends no push.
+- Resolve without pushing: `support/scripts/resolve-main.py --strategy latest-line`.
+
+## retarget-main-prs
+
+Retargets a pull request opened against `main` to the branch `main` follows,
+resolved as for `forward-main`, and comments once to say why. It reads branches
+and the active file through the GitHub API, so it needs no checkout and never
+runs the PR's code.
+
+| Input          | Default                        | Description                                                           |
+| -------------- | ------------------------------ | --------------------------------------------------------------------- |
+| `strategy`     | —                              | `active-file`, `latest-dev` or `latest-line`                          |
+| `active_file`  | `support/ci/ACTIVE_DEV_BRANCH` | for `active-file`: the file on `main` naming the branch               |
+| `github_token` | —                              | token with `pull-requests: write` and `contents: read`                |
+| `skip_authors` | `""`                           | comma-separated logins whose PRs stay on `main`, e.g. `renovate[bot]` |
+
+Outputs:
+
+| Output   | Description                                                  |
+| -------- | ------------------------------------------------------------ |
+| `target` | the branch the PR was moved to; empty when it was left alone |
+
+Notes:
+
+- Run it on `pull_request_target` filtered to `branches: [main]`, so a fork's
+  PR gets a token that can edit it. Include `synchronize` and `edited`, so a
+  PR moved back to `main` is retargeted again; the comment is posted once.
+- A PR whose base is not `main` is left alone, so the action is safe to run on
+  every PR. So is one that merges the resolved branch itself into `main`.
